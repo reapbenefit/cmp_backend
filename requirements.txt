@@ -12,3 +12,4 @@ asyncpg==0.30.0
 pytz==2024.1
 arize-phoenix==10.12.0
 arize-phoenix-evals>=0.20.6,<3.0.0
+graphql-core>=3.2.3,<3.3.0
