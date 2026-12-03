@@ -1,0 +1,46 @@
+name: Inject prod env (hotfix)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inject:
+    runs-on: ubuntu-latest
+    environment: Production
+    steps:
+      - name: Write env and restart container on EC2
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            cat > /tmp/cmp-prod.env <<EOF
+            OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
+            PHOENIX_API_KEY=${{ secrets.PHOENIX_API_KEY }}
+            PHOENIX_ENDPOINT=${{ secrets.PHOENIX_ENDPOINT }}
+            ENV=${{ secrets.ENV }}
+            FRAPPE_BACKEND_BASE_URL=${{ secrets.FRAPPE_BACKEND_BASE_URL }}
+            FRAPPE_BACKEND_CLIENT_ID=${{ secrets.FRAPPE_BACKEND_CLIENT_ID }}
+            FRAPPE_BACKEND_CLIENT_SECRET=${{ secrets.FRAPPE_BACKEND_CLIENT_SECRET }}
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            FRAPPE_SSO_CLIENT_ID=${{ secrets.FRAPPE_SSO_CLIENT_ID }}
+            FRAPPE_SSO_CLIENT_SECRET=${{ secrets.FRAPPE_SSO_CLIENT_SECRET }}
+            FRAPPE_SSO_REDIRECT_URI=${{ secrets.FRAPPE_SSO_REDIRECT_URI }}
+            EOF
+            sed -i 's/^[[:space:]]*//' /tmp/cmp-prod.env
+
+            docker rm -f cmp-backend-prod
+            docker run -d \
+              --name cmp-backend-prod \
+              --restart unless-stopped \
+              -p 8001:8001 \
+              -v /appdata:/appdata \
+              --env-file /tmp/cmp-prod.env \
+              rbtechdocker1981/cmp-backend:latest
+
+            sleep 15
+            curl -sS http://127.0.0.1:8001/health; echo
+            docker inspect cmp-backend-prod --format '{{range .Config.Env}}{{println .}}{{end}}' \
+              | awk -F= '$1 ~ /^(OPENAI_API_KEY|DATABASE_URL|ENV|PHOENIX_|FRAPPE_)/ {print $1, (length($2)>0?"set":"EMPTY")}'
