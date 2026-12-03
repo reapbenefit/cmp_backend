@@ -86,7 +86,22 @@ jobs:
             docker compose -f docker-compose.dev.yml pull
             docker compose -f docker-compose.dev.yml up -d --force-recreate
 
-            sleep 20
             docker compose -f docker-compose.dev.yml ps
-            curl -fsS http://127.0.0.1:8002/health
+            echo "Waiting for staging health on :8002..."
+            ok=0
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8002/health; then
+                echo
+                echo "healthy after attempt $i"
+                ok=1
+                break
+              fi
+              echo "attempt $i: not ready yet"
+              sleep 5
+            done
+            if [ "$ok" != "1" ]; then
+              echo "Health check failed"
+              docker logs cmp-backend-dev --tail 50
+              exit 1
+            fi
             docker logs cmp-backend-dev --tail 30
