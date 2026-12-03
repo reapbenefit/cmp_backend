@@ -89,7 +89,22 @@ jobs:
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --force-recreate
 
-            sleep 20
             docker compose -f docker-compose.prod.yml ps
-            curl -fsS http://127.0.0.1:8001/health
+            echo "Waiting for production health on :8001..."
+            ok=0
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8001/health; then
+                echo
+                echo "healthy after attempt $i"
+                ok=1
+                break
+              fi
+              echo "attempt $i: not ready yet"
+              sleep 5
+            done
+            if [ "$ok" != "1" ]; then
+              echo "Health check failed"
+              docker logs cmp-backend-prod --tail 50
+              exit 1
+            fi
             docker logs cmp-backend-prod --tail 30
