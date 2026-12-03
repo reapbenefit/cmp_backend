@@ -26,7 +26,9 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/cmp-backend:dev
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/cmp-backend:dev
+            ${{ secrets.DOCKER_USERNAME }}/cmp-backend:dev-${{ github.sha }}
           build-args: |
             CACHEBUST=${{ github.sha }}
           cache-from: type=gha
@@ -58,39 +60,33 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
+            set -e
             cd ~/rb-backend-deploy-staging
 
-            # Set environment variables
-            export DOCKER_USERNAME="${{ secrets.DOCKER_USERNAME }}"
-            export OPENAI_API_KEY="${{ secrets.OPENAI_API_KEY }}"
-            export PHOENIX_API_KEY="${{ secrets.PHOENIX_API_KEY }}"
-            export PHOENIX_ENDPOINT="${{ secrets.PHOENIX_ENDPOINT }}"
-            export ENV="${{ secrets.ENV }}"
-            export FRAPPE_BACKEND_BASE_URL="${{ secrets.FRAPPE_BACKEND_BASE_URL }}"
-            export FRAPPE_BACKEND_CLIENT_ID="${{ secrets.FRAPPE_BACKEND_CLIENT_ID }}"
-            export FRAPPE_BACKEND_CLIENT_SECRET="${{ secrets.FRAPPE_BACKEND_CLIENT_SECRET }}"
-            export DATABASE_URL="${{ secrets.DATABASE_URL }}"
-            export FRAPPE_SSO_CLIENT_ID="${{ secrets.FRAPPE_SSO_CLIENT_ID }}"
-            export FRAPPE_SSO_CLIENT_SECRET="${{ secrets.FRAPPE_SSO_CLIENT_SECRET }}"
-            export FRAPPE_SSO_REDIRECT_URI="${{ secrets.FRAPPE_SSO_REDIRECT_URI }}"
+            cat > .env <<EOF
+            OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
+            PHOENIX_API_KEY=${{ secrets.PHOENIX_API_KEY }}
+            PHOENIX_ENDPOINT=${{ secrets.PHOENIX_ENDPOINT }}
+            ENV=${{ secrets.ENV }}
+            FRAPPE_BACKEND_BASE_URL=${{ secrets.FRAPPE_BACKEND_BASE_URL }}
+            FRAPPE_BACKEND_CLIENT_ID=${{ secrets.FRAPPE_BACKEND_CLIENT_ID }}
+            FRAPPE_BACKEND_CLIENT_SECRET=${{ secrets.FRAPPE_BACKEND_CLIENT_SECRET }}
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            FRAPPE_SSO_CLIENT_ID=${{ secrets.FRAPPE_SSO_CLIENT_ID }}
+            FRAPPE_SSO_CLIENT_SECRET=${{ secrets.FRAPPE_SSO_CLIENT_SECRET }}
+            FRAPPE_SSO_REDIRECT_URI=${{ secrets.FRAPPE_SSO_REDIRECT_URI }}
+            EOF
+            sed -i 's/^[[:space:]]*//' .env
 
-            # Stop and remove existing containers
-            docker-compose -f docker-compose.dev.yml down
+            if docker inspect cmp-backend-dev >/dev/null 2>&1; then
+              CUR=$(docker inspect cmp-backend-dev --format '{{.Image}}')
+              docker tag "$CUR" ${{ secrets.DOCKER_USERNAME }}/cmp-backend:staging-prev || true
+            fi
 
-            # Pull the latest image (Docker will use layers from cache when possible)
-            docker-compose -f docker-compose.dev.yml pull
+            docker compose -f docker-compose.dev.yml pull
+            docker compose -f docker-compose.dev.yml up -d --force-recreate
 
-            # Start the containers
-            docker-compose -f docker-compose.dev.yml up -d
-
-            sleep 10
-
-            # Show running containers
-            echo "📋 Running containers:"
-            docker-compose -f docker-compose.dev.yml ps
-
-            # Clean up dangling images using basic commands
-            echo "🧹 Cleaning up unused Docker images..."
-            docker images | grep "<none>" | awk '{print $3}' | xargs docker rmi 2>/dev/null || true
-
-            echo "🎉 Deployment completed successfully!"
+            sleep 20
+            docker compose -f docker-compose.dev.yml ps
+            curl -fsS http://127.0.0.1:8002/health
+            docker logs cmp-backend-dev --tail 30
